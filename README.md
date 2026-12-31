@@ -2,7 +2,7 @@
 
 A tiny browser platformer inspired by classic *Super Mario Bros.*
 
-**[👉 Play the Game Here]((https://avyaanmodi25.github.io/My-first-repository/)://github.io)**
+**[👉 Play the Game Here](https://avyaanmodi25.github.io/My-first-repository/)://github.io)**
 
 ### Controls
 * **Move:** `Arrow Keys` or `A` / `D`
