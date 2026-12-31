@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Plumber Bros</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #1a1a2e;
+      color: #fff;
+      font-family: 'Courier New', Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+    h1 { margin-bottom: 8px; font-size: 24px; color: #ffcc00; }
+    #hud {
+      width: 800px;
+      max-width: 95vw;
+      display: flex;
+      justify-content: space-between;
+      background: #000;
+      padding: 10px 16px;
+      border: 3px solid #fff;
+      border-bottom: none;
+      font-weight: bold;
+      font-size: 18px;
+    }
+    canvas {
+      background: #5c94fc;
+      border: 3px solid #fff;
+      width: 800px;
+      max-width: 95vw;
+      height: auto;
+      display: block;
+    }
+    #controls {
+      margin-top: 12px;
+      font-size: 14px;
+      color: #ccc;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>MINI PLUMBER BROS</h1>
+  <div id="hud">
+    <span>SCORE: <span id="score">0</span></span>
+    <span>COINS: <span id="coins">0</span></span>
+    <span>STATUS: <span id="status">PLAYING</span></span>
+  </div>
+  <canvas id="game" width="800" height="400"></canvas>
+  <div id="controls">
+    Controls: <strong>Arrow Keys</strong> or <strong>A / D</strong> to Move &bull; <strong>Space / W / Up</strong> to Jump &bull; <strong>R</strong> to Restart
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const coinsEl = document.getElementById('coins');
+    const statusEl = document.getElementById('status');
+
+    // Game settings (Easy for beginners to tweak!)
+    const GRAVITY = 0.6;
+    const JUMP_FORCE = -12.5;
+    const MOVE_SPEED = 4.5;
+    const LEVEL_WIDTH = 2600;
+
+    let keys = {};
+    let cameraX = 0;
+    let score = 0;
+    let coins = 0;
+    let gameOver = false;
+    let gameWon = false;
+
+    const player = {
+      x: 60, y: 260, w: 28, h: 36,
+      vx: 0, vy: 0, onGround: false
+    };
+
+    let platforms = [];
+    let mysteryBlocks = [];
+    let coinItems = [];
+    let enemies = [];
+    const flagpole = { x: 2450, y: 120, w: 10, h: 220 };
+
+    function initLevel() {
+      player.x = 60; player.y = 260; player.vx = 0; player.vy = 0;
+      cameraX = 0; score = 0; coins = 0;
+      gameOver = false; gameWon = false;
+      statusEl.textContent = "PLAYING";
+      statusEl.style.color = "#fff";
+
+      // Ground & floating platforms (x, y, width, height, color)
+      platforms = [
+        { x: 0, y: 340, w: 750, h: 60, color: '#c84c0c' },
+        { x: 830, y: 340, w: 650, h: 60, color: '#c84c0c' },
+        { x: 1560, y: 340, w: 1040, h: 60, color: '#c84c0c' },
+        // Pipes & ledges
+        { x: 380, y: 285, w: 45, h: 55, color: '#00a800' },
+        { x: 600, y: 265, w: 45, h: 75, color: '#00a800' },
+        { x: 950, y: 250, w: 140, h: 24, color: '#b86f50' },
+        { x: 1220, y: 210, w: 140, h: 24, color: '#b86f50' },
+        { x: 1750, y: 260, w: 120, h: 24, color: '#b86f50' },
+        { x: 1950, y: 200, w: 120, h: 24, color: '#b86f50' }
+      ];
+
+      // Hit from underneath for bonus coins!
+      mysteryBlocks = [
+        { x: 240, y: 220, w: 32, h: 32, used: false },
+        { x: 1004, y: 150, w: 32, h: 32, used: false },
+        { x: 1800, y: 160, w: 32, h: 32, used: false }
+      ];
+
+      coinItems = [
+        { x: 250, y: 180, r: 10, collected: false },
+        { x: 480, y: 240, r: 10, collected: false },
+        { x: 980, y: 215, r: 10, collected: false },
+        { x: 1030, y: 215, r: 10, collected: false },
+        { x: 1270, y: 175, r: 10, collected: false },
+        { x: 1995, y: 165, r: 10, collected: false }
+      ];
+
+      enemies = [
+        { x: 500, y: 310, w: 30, h: 30, vx: -1.5, minX: 430, maxX: 570, alive: true },
+        { x: 1100, y: 310, w: 30, h: 30, vx: -1.8, minX: 860, maxX: 1440, alive: true },
+        { x: 1850, y: 310, w: 30, h: 30, vx: -2.0, minX: 1600, maxX: 2200, alive: true }
+      ];
+      updateHUD();
+    }
+
+    function updateHUD() {
+      scoreEl.textContent = score;
+      coinsEl.textContent = coins;
+    }
+
+    window.addEventListener('keydown', e => {
+      keys[e.code] = true;
+      if (e.code === 'KeyR') initLevel();
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x &&
+             a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function update() {
+      if (gameOver || gameWon) return;
+
+      // Horizontal movement
+      if (keys['ArrowLeft'] || keys['KeyA']) player.vx = -MOVE_SPEED;
+      else if (keys['ArrowRight'] || keys['KeyD']) player.vx = MOVE_SPEED;
+      else player.vx = 0;
+
+      // Jump
+      if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && player.onGround) {
+        player.vy = JUMP_FORCE;
+        player.onGround = false;
+      }
+
+      // Apply X movement & solid collisions
+      player.x += player.vx;
+      if (player.x < 0) player.x = 0;
+      const solids = [...platforms, ...mysteryBlocks];
+      for (const s of solids) {
+        if (rectsOverlap(player, s)) {
+          if (player.vx > 0) player.x = s.x - player.w;
+          else if (player.vx < 0) player.x = s.x + s.w;
+        }
+      }
+
+      // Apply gravity & Y movement
+      player.vy += GRAVITY;
+      player.y += player.vy;
+      player.onGround = false;
+
+      for (const s of solids) {
+        if (rectsOverlap(player, s)) {
+          if (player.vy > 0) {
+            player.y = s.y - player.h;
+            player.vy = 0;
+            player.onGround = true;
+          } else if (player.vy < 0) {
+            player.y = s.y + s.h;
+            player.vy = 0;
+            // Check mystery block hit from below
+            if (s.used === false) {
+              s.used = true;
+              coins += 1;
+              score += 200;
+              updateHUD();
+            }
+          }
+        }
+      }
+
+      // Pit fall check
+      if (player.y > canvas.height + 50) {
+        gameOver = true;
+        statusEl.textContent = "FELL IN PIT! (PRESS R)";
+        statusEl.style.color = "#ff5555";
+      }
+
+      // Collect coins
+      for (const c of coinItems) {
+        if (!c.collected && rectsOverlap(player, { x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 })) {
+          c.collected = true;
+          coins += 1;
+          score += 100;
+          updateHUD();
+        }
+      }
+
+      // Enemy logic
+      for (const en of enemies) {
+        if (!en.alive) continue;
+        en.x += en.vx;
+        if (en.x <= en.minX || en.x + en.w >= en.maxX) en.vx *= -1;
+
+        if (rectsOverlap(player, en)) {
+          // Stomp enemy if falling onto top half
+          if (player.vy > 0 && player.y + player.h - player.vy <= en.y + 14) {
+            en.alive = false;
+            player.vy = -8;
+            score += 300;
+            updateHUD();
+          } else {
+            gameOver = true;
+            statusEl.textContent = "GAME OVER! (PRESS R)";
+            statusEl.style.color = "#ff5555";
+          }
+        }
+      }
+
+      // Goal flagpole check
+      if (rectsOverlap(player, flagpole)) {
+        gameWon = true;
+        score += 1000;
+        updateHUD();
+        statusEl.textContent = "COURSE CLEAR! (PRESS R)";
+        statusEl.style.color = "#55ff55";
+      }
+
+      // Smooth camera follow
+      cameraX = Math.max(0, Math.min(player.x - 250, LEVEL_WIDTH - canvas.width));
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(-cameraX, 0);
+
+      // Decorative clouds
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      for (let cx = 120; cx < LEVEL_WIDTH; cx += 450) {
+        ctx.beginPath();
+        ctx.arc(cx, 80, 22, 0, Math.PI * 2);
+        ctx.arc(cx + 25, 75, 28, 0, Math.PI * 2);
+        ctx.arc(cx + 52, 82, 20, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Platforms
+      for (const p of platforms) {
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        // Grass top on ground blocks
+        if (p.y === 340) {
+          ctx.fillStyle = '#00a800';
+          ctx.fillRect(p.x, p.y, p.w, 8);
+        }
+      }
+
+      // Mystery blocks
+      for (const b of mysteryBlocks) {
+        ctx.fillStyle = b.used ? '#888' : '#f8b800';
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = '#000';
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        if (!b.used) {
+          ctx.fillStyle = '#000';
+          ctx.font = 'bold 20px monospace';
+          ctx.fillText('?', b.x + 10, b.y + 23);
+        }
+      }
+
+      // Coins
+      for (const c of coinItems) {
+        if (c.collected) continue;
+        ctx.fillStyle = '#ffd700';
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#b8860b';
+        ctx.stroke();
+      }
+
+      // Enemies
+      for (const en of enemies) {
+        if (!en.alive) continue;
+        ctx.fillStyle = '#8b4513';
+        ctx.fillRect(en.x, en.y, en.w, en.h);
+        // Eyes
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(en.x + 5, en.y + 7, 6, 8);
+        ctx.fillRect(en.x + 19, en.y + 7, 6, 8);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(en.x + 7, en.y + 9, 3, 5);
+        ctx.fillRect(en.x + 21, en.y + 9, 3, 5);
+      }
+
+      // Flagpole
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(flagpole.x, flagpole.y, flagpole.w, flagpole.h);
+      ctx.fillStyle = '#ff0000';
+      ctx.beginPath();
+      ctx.moveTo(flagpole.x + 10, flagpole.y + 10);
+      ctx.lineTo(flagpole.x + 65, flagpole.y + 30);
+      ctx.lineTo(flagpole.x + 10, flagpole.y + 50);
+      ctx.fill();
+
+      // Player (Red hat + blue overalls look)
+      ctx.fillStyle = '#0044cc'; // Overalls
+      ctx.fillRect(player.x + 4, player.y + 16, player.w - 8, player.h - 16);
+      ctx.fillStyle = '#ffcc99'; // Face
+      ctx.fillRect(player.x + 6, player.y + 6, player.w - 12, 12);
+      ctx.fillStyle = '#e60000'; // Cap & shirt
+      ctx.fillRect(player.x + 2, player.y, player.w - 2, 7);
+      ctx.fillRect(player.x + 2, player.y + 16, player.w - 4, 8);
+
+      ctx.restore();
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    initLevel();
+    loop();
+  </script>
+</body>
+</html>
